@@ -11,6 +11,7 @@
 *.egg-info/
 **/build/
 **/dist/
+**/node_modules/
 
 # Local tooling and copied agent instructions
 **/.aider-desk/

@@ -20,10 +20,12 @@ supabase: Client | None = (
 
 @app.after_request
 def add_cors_headers(response):
-    # This API is intentionally public and accepts browser requests from any origin.
+    # Public API: allow the Vercel production and preview sites (and local dev).
+    # No cookies are used, so wildcard origin is compatible with these requests.
     response.headers["Access-Control-Allow-Origin"] = "*"
-    response.headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS"
-    response.headers["Access-Control-Allow-Headers"] = "Content-Type"
+    response.headers["Access-Control-Allow-Methods"] = "GET, POST, DELETE, OPTIONS"
+    response.headers["Access-Control-Allow-Headers"] = "Content-Type, Accept, Authorization"
+    response.headers["Access-Control-Max-Age"] = "600"
     return response
 
 
@@ -56,6 +58,20 @@ def list_events():
         return database_error(error)
 
 
+@app.route("/api/users", methods=["GET", "OPTIONS"])
+def list_users():
+    if request.method == "OPTIONS":
+        return "", 204
+    client, failure = database()
+    if failure:
+        return failure
+    try:
+        response = client.table("users").select("id, email, role").order("email").execute()
+        return jsonify(response.data), 200
+    except APIError as error:
+        return database_error(error)
+
+
 @app.route("/api/events/<event_id>", methods=["GET", "OPTIONS"])
 def get_event(event_id):
     if request.method == "OPTIONS":
@@ -74,7 +90,7 @@ def get_event(event_id):
         return database_error(error)
 
 
-@app.route("/api/registrations", methods=["POST", "OPTIONS"])
+@app.route("/api/registrations", methods=["POST", "DELETE", "OPTIONS"])
 def create_registration():
     if request.method == "OPTIONS":
         return "", 204
@@ -85,6 +101,23 @@ def create_registration():
     body = request.get_json(silent=True) or {}
     user_id = body.get("user_id")
     event_id = body.get("event_id")
+    if request.method == "DELETE":
+        if not user_id or not event_id:
+            return jsonify(error="Both user_id and event_id are required."), 400
+        try:
+            deleted = (
+                client.table("registrations")
+                .delete()
+                .eq("user_id", user_id)
+                .eq("event_id", event_id)
+                .select("id")
+                .execute()
+            )
+            if not deleted.data:
+                return jsonify(error="Registration not found."), 404
+            return jsonify(message="Registration removed."), 200
+        except APIError as error:
+            return database_error(error)
     if not user_id or not event_id:
         return jsonify(error="Both user_id and event_id are required."), 400
 
