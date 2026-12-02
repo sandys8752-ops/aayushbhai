@@ -39,6 +39,15 @@ def database_error(error: APIError):
     return jsonify(error="Database request failed.", details=error.message), 500
 
 
+def attach_registration_counts(events):
+    for event in events:
+        related_counts = event.pop("registrations", []) or []
+        event["registered_count"] = sum(
+            int(row.get("count", 0) or 0) for row in related_counts
+        )
+    return events
+
+
 @app.route("/", methods=["GET"])
 def index():
     return jsonify(message="Events API is running.")
@@ -52,8 +61,8 @@ def list_events():
     if failure:
         return failure
     try:
-        response = client.table("events").select("*").execute()
-        return jsonify(response.data), 200
+        response = client.table("events").select("*, registrations(count)").execute()
+        return jsonify(attach_registration_counts(response.data)), 200
     except APIError as error:
         return database_error(error)
 
@@ -81,11 +90,15 @@ def get_event(event_id):
         return failure
     try:
         response = (
-            client.table("events").select("*").eq("id", event_id).maybe_single().execute()
+            client.table("events")
+            .select("*, registrations(count)")
+            .eq("id", event_id)
+            .maybe_single()
+            .execute()
         )
         if response.data is None:
             return jsonify(error="Event not found."), 404
-        return jsonify(response.data), 200
+        return jsonify(attach_registration_counts([response.data])[0]), 200
     except APIError as error:
         return database_error(error)
 
@@ -147,7 +160,7 @@ def create_registration():
         if capacity is not None:
             registrations = (
                 client.table("registrations")
-                .select("id", count="exact")
+                .select("id", count="exact", head=True)
                 .eq("event_id", event_id)
                 .execute()
             )

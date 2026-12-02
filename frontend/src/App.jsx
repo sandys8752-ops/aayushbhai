@@ -25,7 +25,8 @@ async function api(path, options = {}) {
     ? await response.json().catch(() => null)
     : null;
   if (!response.ok) {
-    const reason = payload?.error || payload?.message || `Request failed (${response.status}).`;
+    const reason = [payload?.error, payload?.details || payload?.message].filter(Boolean).join(': ')
+      || `Request failed (${response.status}).`;
     const error = new Error(reason);
     error.status = response.status;
     throw error;
@@ -206,7 +207,8 @@ function App() {
       });
       notify('Registration removed.');
       setMyRegistrations((current) => current.filter((row) => row.event_id !== event.id));
-      if (detail?.id === event.id) setDetail(null);
+      const refreshedEvents = await loadEvents(true);
+      if (detail?.id === event.id) setDetail(refreshedEvents.find((item) => item.id === event.id) || null);
     } catch (error) {
       notify(error.message, 'error');
     } finally {
@@ -259,7 +261,7 @@ function App() {
   }), [events, query, filter]);
 
   const openCount = events.filter((event) => (event.status || '').toLowerCase() === 'open').length;
-  const totalSeats = events.reduce((sum, event) => sum + (Number(event.capacity) || 0), 0);
+  const totalSeats = events.reduce((sum, event) => sum + Math.max(0, (Number(event.capacity) || 0) - (Number(event.registered_count) || 0)), 0);
 
   return (
     <div className="app-shell">
@@ -322,7 +324,7 @@ function App() {
                 <section className="stats-strip" aria-label="Event statistics">
                   <div><span className="stat-number">{events.length}</span><span className="stat-label">Campus events</span></div>
                   <div><span className="stat-number">{openCount}</span><span className="stat-label">Open to join</span></div>
-                  <div><span className="stat-number">{totalSeats || '—'}</span><span className="stat-label">Total seats</span></div>
+                  <div><span className="stat-number">{totalSeats || '—'}</span><span className="stat-label">Seats remaining</span></div>
                   <div className="stats-note">A little less scrolling.<br /><strong>A lot more showing up.</strong></div>
                 </section>
 
@@ -367,7 +369,7 @@ function App() {
                 {loadingEvents ? <LoadingState label="Loading events…" /> : <div className="organizer-list">
                   {events.filter((event) => event.organizer_id === profileId).map((event, index) => <article className="organizer-row" key={event.id}>
                     <div className={`mini-art tone-${eventTone(event)}`}><span>{['✳', '◌', '✦', '⌁'][index % 4]}</span></div>
-                    <div className="organizer-event-info"><span className="eyebrow">{(event.status || 'status not set').toUpperCase()}</span><h3>{event.title || 'Untitled campus event'}</h3><p>{Number(event.capacity) || '—'} seats · organizer <code>{shortId(event.organizer_id)}</code></p></div>
+                    <div className="organizer-event-info"><span className="eyebrow">{(event.status || 'status not set').toUpperCase()}</span><h3>{event.title || 'Untitled campus event'}</h3><p>{event.registered_count ?? 0} / {event.capacity ?? '—'} registered · {Math.max(0, (Number(event.capacity) || 0) - (Number(event.registered_count) || 0))} seats left · organizer <code>{shortId(event.organizer_id)}</code></p></div>
                     <button className="button button-outline" onClick={() => loadAttendees(event)}>View attendees <span>↗</span></button>
                   </article>)}
                   {!events.some((event) => event.organizer_id === profileId) && <EmptyState icon="✳" title="No events to manage" copy="This organizer has no events in the campus calendar yet." />}
@@ -418,7 +420,7 @@ function App() {
               <div className="api-card-icon"><Icon>⌘</Icon></div><div className="eyebrow">CONNECTED SOURCE</div><h3>Campus events API</h3>
               <p>Every event and registration on this page comes from the live backend.</p>
               <code className="api-url">aayushbhai.onrender.com</code>
-              <div className="endpoint-list"><div><span className="method get">GET</span><code>/api/events</code></div><div><span className="method post">POST</span><code>/api/registrations</code></div></div>
+              <div className="endpoint-list"><div><span className="method get">GET</span><code>/api/events</code></div><div><span className="method post">POST</span><code>/api/registrations</code></div><div><span className="method get">DELETE</span><code>/api/registrations</code></div></div>
             </section>
 
             <div className="side-footer"><span>Made for campus people</span><span>✳ &nbsp;ClubHive</span></div>
@@ -451,6 +453,10 @@ function StatusPill({ status }) {
 function EventCard({ event, index, onOpen, onRegister, onDeregister, isRegistered = false, busy }) {
   const tone = eventTone(event);
   const open = (event.status || '').toLowerCase() === 'open';
+  const capacity = Number(event.capacity);
+  const registered = Number(event.registered_count) || 0;
+  const remaining = Number.isFinite(capacity) ? Math.max(0, capacity - registered) : null;
+  const full = remaining === 0;
   return (
     <article className="event-card" style={{ '--card-index': index % 6 }}>
       <button className={`event-art tone-${tone}`} onClick={onOpen} aria-label={`View ${event.title || 'event'} details`}>
@@ -460,10 +466,10 @@ function EventCard({ event, index, onOpen, onRegister, onDeregister, isRegistere
         <span className="art-word">{artWord(event.title)}</span><span className="art-arrow">↗</span>
       </button>
       <div className="event-content">
-        <div className="event-meta"><StatusPill status={event.status} /><span className="event-meta-spacer" /><span className="seat-meta"><Icon>♧</Icon> {event.capacity ?? '—'} seats</span></div>
+        <div className="event-meta"><StatusPill status={event.status} /><span className="event-meta-spacer" /><span className="seat-meta"><Icon>♧</Icon> {remaining == null ? '—' : `${remaining} left / ${capacity}`}</span></div>
         <button className="event-title-button" onClick={onOpen}><h3>{event.title || 'Untitled campus event'}</h3></button>
         <div className="event-organizer"><span className="organizer-avatar">{String(event.organizer_id || 'C').slice(0, 1).toUpperCase()}</span><span>Organizer</span><code>{shortId(event.organizer_id)}</code></div>
-        <div className="event-bottom"><span className="date-label">{event.registeredAt ? `Registered ${formatDate(event.registeredAt)}` : 'Campus calendar'}</span>{isRegistered && onDeregister ? <button className="join-button deregister-button" disabled={busy} onClick={onDeregister}>{busy ? 'Removing…' : 'Deregister'} <span>×</span></button> : onRegister ? <button className={`join-button ${!open ? 'disabled' : ''}`} disabled={!open || busy} onClick={onRegister}>{busy ? 'Joining…' : open ? 'Register' : 'Closed'} <span>↗</span></button> : null}</div>
+        <div className="event-bottom"><span className="date-label">{event.registeredAt ? `Registered ${formatDate(event.registeredAt)}` : 'Campus calendar'}</span>{isRegistered && onDeregister ? <button className="join-button deregister-button" disabled={busy} onClick={onDeregister}>{busy ? 'Removing…' : 'Deregister'} <span>×</span></button> : onRegister ? <button className={`join-button ${!open || full ? 'disabled' : ''}`} disabled={!open || full || busy} onClick={onRegister}>{busy ? 'Joining…' : full ? 'Full' : open ? 'Register' : 'Closed'} <span>↗</span></button> : null}</div>
       </div>
     </article>
   );
@@ -497,6 +503,9 @@ function AttendeePanel({ event, attendees, loading, onClose }) {
 }
 
 function EventModal({ event, busy, isRegistered, onClose, onRegister, onDeregister }) {
+  const capacity = Number(event.capacity);
+  const registered = Number(event.registered_count) || 0;
+  const remaining = Number.isFinite(capacity) ? Math.max(0, capacity - registered) : null;
   useEffect(() => {
     const closeOnEscape = (event) => { if (event.key === 'Escape') onClose(); };
     window.addEventListener('keydown', closeOnEscape);
@@ -506,7 +515,7 @@ function EventModal({ event, busy, isRegistered, onClose, onRegister, onDeregist
     <section className="event-modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
       <button className="modal-close" onClick={onClose} aria-label="Close event details">×</button>
       <div className={`modal-art tone-${eventTone(event)}`}><span className="art-ornament">✳</span><span className="modal-art-label">CAMPUS EVENT</span><span className="modal-art-title">{event.title || 'Untitled campus event'}</span></div>
-      <div className="modal-body"><div className="event-meta"><StatusPill status={event.status} /><span className="seat-meta"><Icon>♧</Icon> {event.capacity ?? '—'} seats</span></div><h2 id="modal-title">{event.title || 'Untitled campus event'}</h2><p className="modal-copy">A campus gathering hosted by <code>{shortId(event.organizer_id)}</code>. {isRegistered ? 'You are registered for this event.' : 'Register to save a place.'}</p><div className="modal-details"><div><span className="eyebrow">EVENT ID</span><code>{event.id}</code></div><div><span className="eyebrow">ORGANIZER ID</span><code>{event.organizer_id || '—'}</code></div></div><div className="modal-actions">{isRegistered ? <button className="button button-outline" onClick={onDeregister} disabled={busy}>{busy ? 'Removing…' : 'Deregister'}</button> : <button className="button button-primary" onClick={onRegister} disabled={(event.status || '').toLowerCase() !== 'open' || busy}>{busy ? 'Registering…' : 'Register for event ↗'}</button>}<button className="button button-outline" onClick={onClose}>Back to events</button></div></div>
+      <div className="modal-body"><div className="event-meta"><StatusPill status={event.status} /><span className="seat-meta"><Icon>♧</Icon> {remaining == null ? '— seats' : `${remaining} seats left of ${capacity}`}</span></div><h2 id="modal-title">{event.title || 'Untitled campus event'}</h2><p className="modal-copy">A campus gathering hosted by <code>{shortId(event.organizer_id)}</code>. {isRegistered ? 'You are registered for this event.' : 'Register to save a place.'}</p><div className="modal-details"><div><span className="eyebrow">EVENT ID</span><code>{event.id}</code></div><div><span className="eyebrow">ORGANIZER ID</span><code>{event.organizer_id || '—'}</code></div></div><div className="modal-actions">{isRegistered ? <button className="button button-outline" onClick={onDeregister} disabled={busy}>{busy ? 'Removing…' : 'Deregister'}</button> : <button className="button button-primary" onClick={onRegister} disabled={(event.status || '').toLowerCase() !== 'open' || busy || remaining === 0}>{busy ? 'Registering…' : 'Register for event ↗'}</button>}<button className="button button-outline" onClick={onClose}>Back to events</button></div></div>
     </section>
   </div>;
 }
