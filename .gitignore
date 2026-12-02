@@ -12,6 +12,7 @@
 **/build/
 **/dist/
 **/node_modules/
+**/.vercel/
 
 # Local tooling and copied agent instructions
 **/.aider-desk/

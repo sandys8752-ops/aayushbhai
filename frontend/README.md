@@ -27,4 +27,33 @@ The Flask backend enables CORS for browser requests from the Vercel production a
 
 ## Deploy to Vercel
 
-Create a Vercel project from this repository and set **Root Directory** to `frontend`. Vercel will detect Vite; use `npm run build` for the build command and `dist` for the output directory. Add `VITE_API_BASE_URL` under the Vercel project's environment variables, then redeploy. The Python backend remains a separately deployed service.
+The Vercel settings are in `vercel.json`. Build from this `frontend` directory; the command is `npm run build` and the output directory is `dist`.
+
+### Deploy with the Vercel CLI (PowerShell)
+
+Run these commands in PowerShell. The `.cmd` suffix avoids PowerShell execution-policy errors with npm's script wrappers.
+
+```powershell
+cd C:\Users\HP\Desktop\ayushbhai\frontend
+npm.cmd ci
+npm.cmd run build
+npx.cmd --yes vercel login
+npx.cmd --yes vercel link
+npx.cmd --yes vercel env add VITE_API_BASE_URL production
+npx.cmd --yes vercel env add VITE_API_BASE_URL preview
+npx.cmd --yes vercel --prod
+```
+
+When prompted for the environment variable value, enter:
+
+```text
+https://aayushbhai.onrender.com
+```
+
+For a preview deployment, use `npx.cmd --yes vercel` instead of the final `--prod` command. After changing a Vercel environment variable, deploy again so Vite includes it in the build.
+
+### Deploy through GitHub
+
+Import this repository in Vercel and set **Root Directory** to `frontend`. Keep the build command as `npm run build` and output directory as `dist`. Add `VITE_API_BASE_URL` with value `https://aayushbhai.onrender.com` for Production and Preview, then deploy. Future pushes to the connected branch will trigger builds.
+
+The API is hosted separately from this frontend. It must remain available at the URL above and allow requests from the deployed Vercel site.
